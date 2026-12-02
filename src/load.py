@@ -1,3 +1,4 @@
+import time
 from datetime import datetime
 
 import pandas as pd
@@ -11,6 +12,22 @@ log = get_logger("etl.load")
 
 def get_engine(url: str):
     return create_engine(url, pool_pre_ping=True)
+
+
+def wait_for_db(engine, retries: int = 20, delay: float = 3) -> None:
+    """Block until PostgreSQL accepts connections (it can start after this container)."""
+    for attempt in range(1, retries + 1):
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            if attempt > 1:
+                log.info("Database is ready (after %d attempts)", attempt)
+            return
+        except Exception as exc:
+            log.warning("Database not ready (attempt %d/%d): %s",
+                        attempt, retries, str(exc).splitlines()[0])
+            time.sleep(delay)
+    raise ConnectionError(f"Database not reachable after {retries} attempts")
 
 
 def init_db(engine, schema_path: str = "sql/schema.sql") -> None:

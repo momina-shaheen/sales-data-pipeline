@@ -3,7 +3,7 @@ from datetime import datetime
 
 from src import config
 from src.extract import extract_all
-from src.load import get_engine, init_db, load_sales, log_run
+from src.load import get_engine, init_db, load_sales, log_run, wait_for_db
 from src.logger import get_logger
 from src.transform import transform
 
@@ -16,6 +16,7 @@ def run() -> bool:
     engine = get_engine(config.DATABASE_URL)
     try:
         log.info("=== ETL run started ===")
+        wait_for_db(engine)
         init_db(engine)
 
         raw = extract_all(config.CSV_DIR, config.API_URL, config.API_RETRIES)

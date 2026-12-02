@@ -10,7 +10,11 @@ log = get_logger("etl.scheduler")
 
 if __name__ == "__main__":
     log.info("Scheduler started, daily run at %s", config.RUN_AT)
-    run()  # run once on startup
+    for attempt in range(1, 4):  # run once on startup, retry if it failed
+        if run():
+            break
+        log.warning("Startup run failed (attempt %d/3), retrying in 60 seconds", attempt)
+        time.sleep(60)
     schedule.every().day.at(config.RUN_AT).do(run)
     while True:
         schedule.run_pending()
