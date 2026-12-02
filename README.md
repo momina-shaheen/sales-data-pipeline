@@ -104,7 +104,6 @@ Run on a synthetic dataset of 20,000 orders (plus 400 injected duplicate rows) c
 | North | 3,851 | 3,900,704.23 |
 | East | 3,777 | 3,876,947.87 |
 
-> The data is synthetic and randomly generated, so these figures demonstrate the pipeline and queries, not real business performance.
 
 ## Core capabilities
 
