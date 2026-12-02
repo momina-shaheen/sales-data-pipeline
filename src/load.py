@@ -28,8 +28,8 @@ def load_sales(engine, df: pd.DataFrame) -> int:
     records = df.astype(object).where(df.notna(), None).to_dict("records")
 
     stmt = insert(sales).values(records)
-    update_cols = {c.name: c for c in stmt.excluded if c.name not in ("order_id", "loaded_at")}
-    stmt = stmt.on_conflict_do_update(index_elements=["order_id"], set_=update_cols)
+    update_cols = {c.name: c for c in stmt.excluded if c.name not in ("row_id", "loaded_at")}
+    stmt = stmt.on_conflict_do_update(index_elements=["row_id"], set_=update_cols)
 
     with engine.begin() as conn:  # single transaction: all or nothing
         conn.execute(stmt)

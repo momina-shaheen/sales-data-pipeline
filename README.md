@@ -56,7 +56,7 @@ This project automates the whole flow. It reads sales data from CSV files and an
 
 ## Demo
 
-Screenshots from a real run on the 20,000-order synthetic dataset.
+Screenshots from a run on the synthetic test dataset (20,400 rows with deliberately dirty data, used to test the cleaning step).
 
 **Pipeline logs:** 20,400 raw rows read, 1,000 rejected, 19,400 loaded.
 
@@ -72,7 +72,53 @@ Screenshots from a real run on the 20,000-order synthetic dataset.
 
 ## Results
 
-Run on a synthetic dataset of 20,000 orders (plus 400 injected duplicate rows) containing deliberately dirty data.
+### Real dataset: Superstore sales (Kaggle)
+
+| Metric | Value |
+|---|---|
+| Rows extracted | 9,800 |
+| Rows rejected | 0 (this dataset was already clean) |
+| Rows loaded into `sales` | 9,800 |
+| Distinct orders | 4,922 (one order can have several line items) |
+| Total revenue in PostgreSQL | 2,261,536.55 |
+| Total `Sales` in the source CSV | 2,261,536.78 |
+
+The 0.23 difference comes from rounding `Sales` values with 3 to 4 decimals to 2 decimals when loading.
+
+> **Assumption:** this dataset has no quantity column, so each row is treated as one line item (`quantity = 1`, `unit_price = sales`).
+
+**Top 5 products by revenue**
+
+| Product | Line items | Revenue |
+|---|---|---|
+| Canon imageCLASS 2200 Advanced Copier | 5 | 61,599.83 |
+| Fellowes PB500 Electric Punch Plastic… | 10 | 27,453.38 |
+| Cisco TelePresence System EX90 Videoco… | 1 | 22,638.48 |
+| HON 5400 Series Task Chairs for Big an… | 8 | 21,870.57 |
+| GBC DocuBind TL300 Electric Binding Sy… | 11 | 19,823.47 |
+
+**Revenue by region**
+
+| Region | Orders | Line items | Revenue |
+|---|---|---|---|
+| West | 1,587 | 3,140 | 710,219.60 |
+| East | 1,369 | 2,785 | 669,518.79 |
+| Central | 1,156 | 2,277 | 492,646.78 |
+| South | 810 | 1,598 | 389,151.38 |
+
+**Revenue by category**
+
+| Category | Line items | Revenue | Share of total |
+|---|---|---|---|
+| Technology | 1,813 | 827,455.86 | 36.6% |
+| Furniture | 2,078 | 728,658.50 | 32.2% |
+| Office Supplies | 5,909 | 705,422.19 | 31.2% |
+
+Office Supplies has the most line items (5,909) but the smallest share of revenue, while Technology earns the most from far fewer line items. The queries are in [`sql/analysis.sql`](sql/analysis.sql).
+
+### Synthetic test dataset (cleaning and idempotency test)
+
+A generated dataset of 20,000 orders plus 400 injected duplicate rows, with deliberately dirty data (bad dates, negative quantities, missing prices, inconsistent casing).
 
 | Metric | Value |
 |---|---|
@@ -81,30 +127,6 @@ Run on a synthetic dataset of 20,000 orders (plus 400 injected duplicate rows) c
 | Clean rows loaded into `sales` | 19,400 |
 | Pipeline runs completed | 3, all `SUCCESS` |
 | Rows in `sales` after repeated runs | 19,400 (no duplicates, so loads are idempotent) |
-
-### Sample analysis (`sql/analysis.sql`)
-
-**Top 5 products by revenue**
-
-| Product | Orders | Revenue |
-|---|---|---|
-| Laptop | 978 | 5,293,073.31 |
-| Smartphone | 928 | 3,287,596.56 |
-| Tablet | 981 | 2,623,939.58 |
-| Desk | 1,201 | 2,281,374.28 |
-| Office Chair | 1,247 | 1,573,644.18 |
-
-**Revenue by region**
-
-| Region | Orders | Revenue |
-|---|---|---|
-| West | 3,993 | 4,177,304.50 |
-| South | 3,920 | 4,022,614.21 |
-| Central | 3,859 | 3,919,486.45 |
-| North | 3,851 | 3,900,704.23 |
-| East | 3,777 | 3,876,947.87 |
-
-> The data is synthetic and randomly generated, so these figures demonstrate the pipeline and queries, not real business performance.
 
 ## Core capabilities
 
@@ -182,18 +204,18 @@ flowchart TB
 
 | Rule | Action |
 |---|---|
-| Column names | Lower-cased, spaces replaced with underscores |
+| Column names | Lower-cased, spaces and hyphens replaced with underscores (`Product_Name` becomes `product`) |
 | Text fields | Whitespace trimmed; region and category title-cased |
-| Dates | Converted to real dates; invalid dates are rejected |
-| Quantity and price | Converted to numbers; non-numeric values are rejected |
+| Dates | ISO dates (`2024-07-20`) and day-first dates (`08/11/2017`) are converted to real dates; invalid dates are rejected |
+| Quantity and price | Converted to numbers; non-numeric values are rejected. If the file has no quantity column, `quantity = 1` and `unit_price = sales` |
 | Missing required fields | Row rejected |
 | Business rules | Quantity must be greater than 0 and price cannot be negative |
-| Duplicates | Duplicate order IDs removed (latest kept) |
+| Duplicates | Duplicate `row_id` values removed (latest kept); if a file has no `row_id`, the order ID is used |
 | Derived field | `total_amount = quantity × unit_price` |
 
 ## Database design
 
-**`sales`** holds the cleaned sales records, with primary key, `CHECK` constraints and indexes on date and product.
+**`sales`** holds the cleaned sales records, with `row_id` as the primary key (one order can have several lines), `CHECK` constraints and indexes on order, date and product.
 
 **`etl_runs`** is the audit table:
 
@@ -261,14 +283,18 @@ cd sales-data-pipeline
 
 ### 2. Add the data
 
-This project uses a synthetic dataset of 20,000 orders with realistic dirty data (duplicates, bad dates, negative quantities, missing prices, inconsistent casing). Raw CSV files are not committed to the repository, so generate it first:
+The pipeline reads every CSV in `data/raw/`. Raw CSV files are not committed to the repository, so add one of these first:
+
+**Option A: Superstore sales dataset from Kaggle (used for the real results above).** Download it from Kaggle (follow the dataset's own licence), then save the CSV as `data/raw/superstore.csv`. Expected columns: `Row_ID, Order_ID, Order_Date, ..., Region, ..., Category, Sub_Category, Product_Name, Sales`.
+
+**Option B: generate a synthetic test dataset** with deliberately dirty data (duplicates, bad dates, negative quantities, missing prices):
 
 ```bash
 pip install pandas
 python scripts/generate_sales_data.py --rows 20000 --out data/raw/sales_20k.csv
 ```
 
-You can also drop your own sales CSV (for example from Kaggle) into `data/raw/`; the column names may need mapping in `src/transform.py`.
+Use one dataset at a time. If you switch datasets, reset the database first with `docker compose down -v`.
 
 ### 3. Configure and run
 
@@ -317,7 +343,7 @@ The tests cover the cleaning rules (duplicates, bad dates, negative quantities, 
 
 **Dates are all rejected.** The date format in your CSV may differ from what the transform step expects; check the `order_date` column.
 
-**Garbled characters when reading the CSV.** Some CSV files use `latin-1` encoding instead of UTF-8.
+**Garbled characters when reading the CSV.** Some CSV files use `latin-1` instead of UTF-8. The pipeline retries with `latin-1` automatically.
 
 **Port 5432 already in use.** Stop any local PostgreSQL service or change the host port in `docker-compose.yml`.
 
@@ -327,7 +353,7 @@ The tests cover the cleaning rules (duplicates, bad dates, negative quantities, 
 - [x] Extract, transform and load modules with logging
 - [x] Unit tests and CI workflow
 - [x] Generate a 20,000-row synthetic dataset with realistic dirty data
-- [ ] Connect a real dataset (for example from Kaggle) with column mapping
+- [x] Connect a real dataset (Superstore sales from Kaggle) with column mapping
 - [ ] Connect a real API source
 - [x] End-to-end run in Docker and idempotency check
 - [x] SQL analysis queries

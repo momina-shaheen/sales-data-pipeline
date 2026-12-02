@@ -19,7 +19,10 @@ def extract_csv(csv_dir: str) -> pd.DataFrame:
     frames = []
     for path in files:
         try:
-            df = pd.read_csv(path, dtype=str)
+            try:
+                df = pd.read_csv(path, dtype=str)
+            except UnicodeDecodeError:
+                df = pd.read_csv(path, dtype=str, encoding="latin-1")
             df["source"] = "csv"
             frames.append(df)
             log.info("Read %d rows from %s", len(df), path)
