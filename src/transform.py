@@ -15,9 +15,21 @@ TEXT_COLS = ["row_id", "order_id", "customer_id", "product", "category",
 ALIASES = {"product_name": "product"}
 
 
+def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Order ID / Order-ID / order_id -> order_id, and map known aliases."""
+    df = df.copy()
+    df.columns = [c.strip().lower().replace(" ", "_").replace("-", "_") for c in df.columns]
+    return df.rename(columns=ALIASES)
+
+
+def _capitalize_words(series: pd.Series) -> pd.Series:
+    """'north' -> 'North', "men's clothing" -> "Men's Clothing" (str.title() breaks on apostrophes)."""
+    return series.str.replace(r"(^|\s)([a-z])", lambda m: m.group(1) + m.group(2).upper(), regex=True)
+
+
 def _parse_dates(series: pd.Series) -> pd.Series:
     """Accept ISO dates (2024-07-20) and day-first dates (08/11/2017)."""
-    s = series.astype("string").str.strip()
+    s = series.astype("string").str.strip().str.slice(0, 10)   # drop any time part (2020-03-01T00:00:00Z)
     iso = pd.to_datetime(s, format="%Y-%m-%d", errors="coerce")
     dmy = pd.to_datetime(s, format="%d/%m/%Y", errors="coerce")
     return iso.fillna(dmy).dt.date
@@ -31,27 +43,23 @@ def transform(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     df = df.copy()
     start = len(df)
 
-    # Standardize column names (Order ID / Order-ID / order_id -> order_id)
-    df.columns = [c.strip().lower().replace(" ", "_").replace("-", "_") for c in df.columns]
-    df = df.rename(columns=ALIASES)
+    df = normalize_columns(df)
 
     # Datasets without a row id: use the order id
     if "row_id" not in df.columns and "order_id" in df.columns:
         df["row_id"] = df["order_id"]
 
     # Numbers: bad values become NaN instead of crashing
-    had_qty = "quantity" in df.columns
-    had_price = "unit_price" in df.columns
-    if "sales" in df.columns:
-        df["sales"] = pd.to_numeric(df["sales"], errors="coerce")
-    if not had_qty and "sales" in df.columns:
-        df["quantity"] = 1          # assumption: one unit per line item
-    if had_qty or "quantity" in df.columns:
-        df["quantity"] = pd.to_numeric(df["quantity"], errors="coerce")
-    if had_price:
-        df["unit_price"] = pd.to_numeric(df["unit_price"], errors="coerce")
-    elif "sales" in df.columns:
-        df["unit_price"] = df["sales"] / df["quantity"]
+    for col in ("sales", "quantity", "unit_price"):
+        if col not in df.columns:
+            df[col] = float("nan")
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    # Rows that only have `sales` (no quantity / unit price): assume one unit per line item
+    has_sales = df["sales"].notna()
+    df["quantity"] = df["quantity"].where(df["quantity"].notna() | ~has_sales, 1)
+    df["unit_price"] = df["unit_price"].where(df["unit_price"].notna() | ~has_sales,
+                                              df["sales"] / df["quantity"])
 
     for col in COLUMNS:
         if col not in df.columns and col != "total_amount":
@@ -60,8 +68,8 @@ def transform(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     # Trim text and normalize casing
     for col in TEXT_COLS:
         df[col] = df[col].astype("string").str.strip()
-    df["region"] = df["region"].str.title()
-    df["category"] = df["category"].str.title()
+    df["region"] = _capitalize_words(df["region"])
+    df["category"] = _capitalize_words(df["category"])
 
     df["order_date"] = _parse_dates(df["order_date"])
 

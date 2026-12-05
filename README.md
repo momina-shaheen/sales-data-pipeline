@@ -77,7 +77,7 @@ Screenshots from a run on the synthetic test dataset (20,400 rows with deliberat
 
 ## Results
 
-### Real dataset: Superstore sales (Kaggle)
+### Real dataset: Superstore sales (Kaggle, `source = csv`)
 
 | Metric | Value |
 |---|---|
@@ -120,6 +120,20 @@ The 0.23 difference comes from rounding `Sales` values with 3 to 4 decimals to 2
 | Office Supplies | 5,909 | 705,422.19 | 31.2% |
 
 Office Supplies has the most line items (5,909) but the smallest share of revenue, while Technology earns the most from far fewer line items. The queries are in [`sql/analysis.sql`](sql/analysis.sql).
+
+### API source: Fake Store API (`source = api`)
+
+The pipeline also pulls orders from a public mock REST API (`/carts` joined with `/products` for names, categories and prices). It is test data, not real sales, and it is the only source here with real quantities.
+
+| Metric | Value |
+|---|---|
+| Carts fetched | 7 |
+| Order lines loaded | 14 |
+| Revenue from the API rows | 4,691.27 |
+| Rows in `sales` after both sources | 9,814 (9,800 CSV + 14 API) |
+| Rows after re-running the pipeline | 9,814 (no duplicates) |
+
+The Superstore tables above, `sql/analysis.sql` and the dashboard screenshot are for the CSV source (`source = 'csv'`). The dashboard was built before the API source was added.
 
 ### Synthetic test dataset (cleaning and idempotency test)
 
@@ -164,7 +178,7 @@ The dashboard totals match the SQL results above (revenue 2.26M, 4,922 orders, 9
 
 | Capability | What it provides |
 |---|---|
-| Multi-source extraction | Reads every CSV in `data/raw/` and optionally pulls from a REST API. |
+| Multi-source extraction | Reads every CSV in `data/raw/` and optionally pulls orders from a REST API (Fake Store API: `/carts` joined with `/products`). |
 | Resilient API calls | Retries failed requests with exponential backoff; one bad source never stops the run. |
 | Data cleaning | Type casting, trimming, text normalization, validation and deduplication with Pandas. |
 | Rejected-row tracking | Counts how many rows were rejected in each run. |
@@ -239,7 +253,7 @@ flowchart TB
 | Column names | Lower-cased, spaces and hyphens replaced with underscores (`Product_Name` becomes `product`) |
 | Text fields | Whitespace trimmed; region and category title-cased |
 | Dates | ISO dates (`2024-07-20`) and day-first dates (`08/11/2017`) are converted to real dates; invalid dates are rejected |
-| Quantity and price | Converted to numbers; non-numeric values are rejected. If the file has no quantity column, `quantity = 1` and `unit_price = sales` |
+| Quantity and price | Converted to numbers; non-numeric values are rejected. If a row has only `sales` (no quantity or unit price), `quantity = 1` and `unit_price = sales`; API rows keep their real quantity |
 | Missing required fields | Row rejected |
 | Business rules | Quantity must be greater than 0 and price cannot be negative |
 | Duplicates | Duplicate `row_id` values removed (latest kept); if a file has no `row_id`, the order ID is used |
@@ -355,7 +369,7 @@ All settings live in `.env` (see `.env.example`).
 | `POSTGRES_HOST` | `db` | Database host (`localhost` outside Docker) |
 | `POSTGRES_PORT` | `5432` | Database port |
 | `CSV_DIR` | `data/raw` | Folder with input CSV files |
-| `API_URL` | empty | Optional API endpoint; skipped if empty |
+| `API_URL` | empty | Optional base URL of a Fake Store style API (`/carts` and `/products`), for example `https://fakestoreapi.com`; skipped if empty |
 | `API_RETRIES` | `3` | API retry attempts |
 | `RUN_AT` | `02:00` | Daily run time (24h) |
 
@@ -387,7 +401,7 @@ The tests cover the cleaning rules (duplicates, bad dates, negative quantities, 
 - [x] Unit tests and CI workflow
 - [x] Generate a 20,000-row synthetic dataset with realistic dirty data
 - [x] Connect a real dataset (Superstore sales from Kaggle) with column mapping
-- [ ] Connect a real API source
+- [x] Connect an API source (Fake Store API: carts joined with products)
 - [x] End-to-end run in Docker and idempotency check
 - [x] SQL analysis queries
 - [x] Dashboard (Power BI)
