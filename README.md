@@ -22,6 +22,7 @@
 - [Abstract](#abstract)
 - [Demo](#demo)
 - [Results](#results)
+- [Dashboard](#dashboard)
 - [Core capabilities](#core-capabilities)
 - [How the pipeline works](#how-the-pipeline-works)
 - [System architecture](#system-architecture)
@@ -69,6 +70,10 @@ Screenshots from a run on the synthetic test dataset (20,400 rows with deliberat
 **Running containers:** PostgreSQL (healthy) and the pipeline.
 
 ![Containers](docs/03-containers.png)
+
+**Power BI dashboard** built on top of the PostgreSQL `sales` table (Superstore data).
+
+![Power BI dashboard](docs/04-dashboard.png)
 
 ## Results
 
@@ -127,6 +132,33 @@ A generated dataset of 20,000 orders plus 400 injected duplicate rows, with deli
 | Clean rows loaded into `sales` | 19,400 |
 | Pipeline runs completed | 3, all `SUCCESS` |
 | Rows in `sales` after repeated runs | 19,400 (no duplicates, so loads are idempotent) |
+
+## Dashboard
+
+A Power BI dashboard connects directly to the PostgreSQL `sales` table (Power BI Desktop, PostgreSQL connector, `localhost:5432`, Import mode) and reads the data the pipeline loaded.
+
+**Contents**
+
+- KPI cards: total revenue, orders, line items and average order value
+- Line chart of revenue by month
+- Revenue by region, revenue by category, and the top 10 products
+- Region and category filters (slicers) that update every visual
+
+**How the numbers are defined**
+
+| Metric | Definition |
+|---|---|
+| Total revenue | Sum of `total_amount` |
+| Orders | Distinct count of `order_id` |
+| Line items | Count of `row_id` |
+| Average order value | Revenue divided by distinct orders (DAX below) |
+
+```
+Avg Order Value = DIVIDE(SUM('public sales'[total_amount]), DISTINCTCOUNT('public sales'[order_id]))
+Month = FORMAT('public sales'[order_date], "YYYY-MM")
+```
+
+The dashboard totals match the SQL results above (revenue 2.26M, 4,922 orders, 9,800 line items). The `.pbix` file is not committed because it embeds a copy of the dataset.
 
 ## Core capabilities
 
@@ -241,6 +273,7 @@ The full SQL is in [`sql/schema.sql`](sql/schema.sql).
 | Requests | API extraction |
 | Schedule | Daily automation |
 | Docker and Docker Compose | Containerization |
+| Power BI Desktop | Dashboard on top of the PostgreSQL `sales` table |
 | Pytest | Unit tests |
 | GitHub Actions | Continuous integration |
 
@@ -357,7 +390,7 @@ The tests cover the cleaning rules (duplicates, bad dates, negative quantities, 
 - [ ] Connect a real API source
 - [x] End-to-end run in Docker and idempotency check
 - [x] SQL analysis queries
-- [ ] Dashboard (Power BI or Tableau)
+- [x] Dashboard (Power BI)
 - [x] Add screenshots and results to this README
 
 ## Future enhancements
@@ -367,7 +400,7 @@ The tests cover the cleaning rules (duplicates, bad dates, negative quantities, 
 - Incremental loading so only new files or records are processed.
 - Orchestration with Apache Airflow.
 - Alerts (email or Slack) when a run fails.
-- Dashboard connected directly to the `sales` table.
+- Schedule dashboard refresh and publish it online (Power BI Service).
 - Integration tests that run the full pipeline against a test database.
 
 ## Author
