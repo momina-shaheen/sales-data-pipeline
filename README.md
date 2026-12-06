@@ -20,6 +20,7 @@
 ## Table of contents
 
 - [Abstract](#abstract)
+- [Problem and business questions](#problem-and-business-questions)
 - [Demo](#demo)
 - [Results](#results)
 - [Dashboard](#dashboard)
@@ -54,6 +55,28 @@ This project automates the whole flow. It reads sales data from CSV files and an
 - Make failures visible: clear logs and a per-run audit record.
 - Keep the code modular: extract, transform, load and scheduling are separate.
 - Package everything with Docker so it runs the same on any machine.
+
+## Problem and business questions
+
+**The problem.** Sales data comes from several places and is usually messy: duplicate rows, invalid dates, missing prices. Cleaning it by hand is slow, easy to get wrong and hard to trust. This pipeline loads it automatically into one clean, queryable PostgreSQL table, in the same way on every run, and keeps a record of each run.
+
+**Business questions the loaded data answers** (Superstore CSV rows, see [Results](#results)):
+
+| Question | Answer from this project |
+|---|---|
+| Which products earn the most? | Canon imageCLASS 2200 Advanced Copier leads (61,599.83), followed by Fellowes PB500, Cisco TelePresence EX90, HON 5400 and GBC DocuBind TL300. |
+| Which region leads and which lags? | West leads (710,219.60) and South lags (389,151.38). South has about half the orders of West (810 vs 1,587). |
+| How is revenue split by category? | Technology 36.6%, Furniture 32.2%, Office Supplies 31.2%. |
+| Is counting rows enough? | No. Office Supplies has the most line items (5,909) but the smallest revenue share. |
+| What is a typical order worth? | 459.48 on average. East orders are worth more than West orders (about 489 vs 448), so West leads because it has more orders, not bigger ones. |
+
+**Data quality questions the pipeline answers**
+
+- **Did everything load?** Yes. Revenue in PostgreSQL matches the source CSV (the only difference is rounding).
+- **Is re-running safe?** Yes. Repeated runs never create duplicate rows (upserts on `row_id`).
+- **How do I know a run failed?** Every run, successful or not, is recorded in `etl_runs` with row counts and any error message.
+
+**Limits.** Superstore is a sample dataset, not real company data. It has no quantity column (one unit per line item is assumed), and profit and customer segment are not loaded, so profitability questions are out of scope. The API source is a public mock API.
 
 ## Demo
 
